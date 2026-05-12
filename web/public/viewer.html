@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HdPag Viewer</title>
+  </head>
+  <body>
+    <div id="root" style="padding:20px;font-family:sans-serif;"></div>
+    <script>
+    (async function(){
+      // parse query
+      const params = new URLSearchParams(location.search)
+      const obj = params.get('obj')
+      const keyB64 = params.get('key')
+      const ivB64 = params.get('iv')
+      if (!obj || !keyB64 || !ivB64){
+        document.getElementById('root').innerText = 'Invalid viewer link.'
+        return
+      }
+      const backend = (location.origin.indexOf('http')===0?location.origin:'http://localhost:4000')
+      document.getElementById('root').innerText = 'Requesting download URL...'
+      const presign = await fetch(backend + '/presign-download', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({key: obj})})
+      const {url} = await presign.json()
+      document.getElementById('root').innerText = 'Downloading ciphertext...'
+      const res = await fetch(url)
+      const ctArr = new Uint8Array(await res.arrayBuffer())
+
+      // decode key & iv
+      function b64ToArr(b64){ const bin = atob(decodeURIComponent(b64)); const a=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i); return a.buffer }
+      const keyRaw = b64ToArr(keyB64)
+      const iv = new Uint8Array(b64ToArr(ivB64))
+      const key = await crypto.subtle.importKey('raw', keyRaw, 'AES-GCM', true, ['decrypt'])
+      const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv}, key, ctArr)
+      const blob = new Blob([plain])
+      // try to render PDF or offer download
+      const urlBlob = URL.createObjectURL(blob)
+      const root = document.getElementById('root')
+      const ext = obj.split('.').pop().toLowerCase()
+      if (ext === 'pdf'){
+        const iframe = document.createElement('iframe')
+        iframe.src = urlBlob
+        iframe.style.width = '100%'
+        iframe.style.height = '90vh'
+        root.innerHTML = ''
+        root.appendChild(iframe)
+      } else {
+        const a = document.createElement('a')
+        a.href = urlBlob
+        a.download = obj.split('/').pop()
+        a.innerText = 'Download decrypted file'
+        root.innerHTML = ''
+        root.appendChild(a)
+      }
+    })();
+    </script>
+  </body>
+</html>
